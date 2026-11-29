@@ -72,7 +72,9 @@ name: sign-tests
 # holds for either. Pin the archive you actually download, and if a future release
 # makes the two differ, the archive digest changes and this step says so. A
 # mismatch means the pinned artifact moved, not that the suite broke: the step names
-# which digest changed and exits before unpacking or running anything.
+# which digest changed. The archive check stops it before anything is unpacked; the
+# binary check runs after the archive is unpacked into a temp dir, and neither lets
+# anything execute.
 
 on:
   pull_request:
