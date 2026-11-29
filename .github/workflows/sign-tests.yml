@@ -73,15 +73,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
       # The installer's SHA pins the installer, not the runtime it downloads, so the
-      # binary it installed (fresh or restored from its cache) is checked here.
+      # binary it installed (fresh or restored from its cache) is checked here. The
+      # step fails rather than skipping when no bun is on PATH: `command -v bun` then
+      # expands to nothing and sha256sum exits non-zero on the empty path.
       - name: Verify the Bun binary
         env:
           EXPECTED: a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
         run: |
           set -euo pipefail
-          printf '%s  %s\n' "$EXPECTED" "$(command -v bun)" | sha256sum --strict --check -
-          bun --revision
+          BUN="$(command -v bun || true)"
+          test -n "$BUN" || { echo "no bun on PATH: the Set up Bun step did not run" >&2; exit 1; }
+          printf '%s  %s\n' "$EXPECTED" "$BUN" | sha256sum --strict --check -
+          "$BUN" --revision
 
       - name: Run the sign tests, isolated from the network
         working-directory: sign
