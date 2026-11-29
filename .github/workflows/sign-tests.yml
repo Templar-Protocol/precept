@@ -45,35 +45,31 @@ name: sign-tests
 # code: pull-request code runs on the runner either way, and this job holds no
 # secret and no write permission for the repository.
 #
-# Every action is pinned to a full commit SHA — tags move, SHAs do not — and the
-# Bun runtime is pinned twice, because an action SHA pins only the installer and
-# a version tag is not immutable:
+# The only action is pinned to a full commit SHA — tags move, SHAs do not:
 #
 #   actions/checkout     v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
-#   oven-sh/setup-bun    v2.2.0  0c5077e51419868618aeaa5fe8019c62421857d6
-#   Bun runtime          1.4.2   bun-version, then sha256-checked below:
-#                                 a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
 #
-# That second pin holds only for the artifacts it was measured on, so the
-# selection logic was read in the installer and the artifacts were hashed here
-# rather than assumed (setup-bun v2.2.0: `src/download-url.ts`, `src/action.ts`,
-# and `src/utils.ts` for the AVX2 probe):
+# The Bun runtime is pinned by digest instead of by an installer action, because
+# every installer-driven path executes the binary before this workflow can check
+# it: oven-sh/setup-bun runs the downloaded binary with `--revision` inside its
+# own step (and accepts a cached binary only after doing so), so a substituted
+# release would run first. `Install Bun from the verified release archive` instead
+# downloads `bun-linux-x64-baseline.zip` for 1.4.2, compares the archive against
+# the digest published in that release's SHASUMS256.txt, unpacks it, compares the
+# unpacked `bun` against a second digest, and only then puts it on PATH. Nothing
+# from the archive executes before both digests match; the first execution is
+# `--revision`, printed as evidence of the runtime that will run the suite.
 #
-#   - on linux/x64 with no `avx2` input, the installer reads /proc/cpuinfo for
-#     `avx2` and picks `bun-linux-x64.zip` when it finds it, `bun-linux-x64-baseline.zip`
-#     when it does not; a failed read also picks baseline. Unpacking each archive
-#     and hashing its `bun` gives a83d2637…0c for both, so either choice matches
-#     the pin. The runner's own log confirms the same bytes on ubuntu-latest.
-#   - `extractBun` renames that unpacked file to `~/.bun/bin/bun`, so the step
-#     hashes the release binary and not a wrapper script.
-#   - a cache restore is covered: the installer accepts a cached binary only
-#     after running `--revision` on it and matching the requested version
-#     (`isVersionMatch`), and this digest check runs after that.
+# Pins, measured here and also present in the release's SHASUMS256.txt:
 #
-# A byte mismatch therefore means the pinned artifact moved, not that the suite
-# broke: the step prints the observed digest and exits without executing the
-# binary, so a republished 1.4.2 is investigated by hash rather than run. When the
-# digest matches, `--revision` is printed so the tested runtime is named in the log.
+#   archive  c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f
+#   binary   a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+#
+# The baseline archive is chosen over bun-linux-x64.zip so the job does not depend
+# on the runner CPU exposing AVX2; both archives unpack a byte-identical `bun`
+# (a83d2637…0c), so the binary pin holds for either. A mismatch means the pinned
+# artifact moved, not that the suite broke: the step names which digest changed and
+# exits before unpacking or running anything.
 
 on:
   pull_request:
@@ -102,35 +98,50 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
-
-      # The installer's SHA pins the installer, not the runtime it downloads, so the
-      # binary it installed (fresh or restored from its cache) is hashed and compared
-      # here. The comparison happens before the binary is run: a substituted or moved
-      # artifact must not get code execution before it is rejected, which is the point
-      # of pinning the digest at all. `--revision` therefore runs only after a match,
-      # and a mismatch is investigated by hash, never by executing the binary.
-      - name: Verify the Bun binary
+      # Bun is installed from the pinned release archive and verified before anything
+      # runs it. oven-sh/setup-bun is not used here because it executes the downloaded
+      # binary (`--revision`) inside its own step, before any later digest check, so a
+      # substituted release would run first in the job. This step instead downloads the
+      # archive, checks it against the digest published in the release's
+      # SHASUMS256.txt, unpacks it, checks the unpacked binary against the pin, and only
+      # then puts it on PATH. Nothing from the archive executes before both digests
+      # match; the first execution is `--revision`, printed as evidence.
+      #
+      # Digests measured from the 1.4.2 release (the archive digest also appears in
+      # that release's SHASUMS256.txt, and re-downloading it here reproduced the same
+      # value): bun-linux-x64.zip = 36368fae…13, bun-linux-x64-baseline.zip =
+      # c678040f…8f, and both unpack a `bun` whose digest is a83d2637…0c. The baseline
+      # archive is used so the job does not depend on the runner CPU exposing AVX2.
+      - name: Install Bun from the verified release archive
         env:
-          EXPECTED: a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+          ARCHIVE_SHA256: c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f
+          BINARY_SHA256: a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+          ARCHIVE_URL: https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64-baseline.zip
         run: |
           set -euo pipefail
-          BUN="$(command -v bun || true)"
-          test -n "$BUN" || { echo "no bun on PATH: the Set up Bun step did not run" >&2; exit 1; }
-          ACTUAL="$(sha256sum "$BUN" | cut -d' ' -f1)"
-          echo "bun=$BUN"
-          echo "expected=$EXPECTED"
-          echo "actual=$ACTUAL"
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "the pinned Bun artifact moved: bun-version 1.4.2 no longer unpacks to $EXPECTED;" \
-                 "record $ACTUAL in .github/workflows/sign-tests.yml if that build is the one to trust." \
-                 "This binary was not executed." >&2
+          work="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 --output "$work/bun.zip" "$ARCHIVE_URL"
+          ACTUAL_ARCHIVE="$(sha256sum "$work/bun.zip" | cut -d' ' -f1)"
+          echo "archive_expected=$ARCHIVE_SHA256"
+          echo "archive_actual=$ACTUAL_ARCHIVE"
+          if [ "$ACTUAL_ARCHIVE" != "$ARCHIVE_SHA256" ]; then
+            echo "the pinned Bun archive moved: bun-v1.4.2 no longer publishes $ARCHIVE_SHA256." \
+                 "Nothing from it was unpacked or executed." >&2
             exit 1
           fi
-          echo "revision=$("$BUN" --revision)"
+          unzip -q "$work/bun.zip" -d "$work"
+          install -d "$HOME/.bun/bin"
+          install -m 0755 "$work/bun-linux-x64-baseline/bun" "$HOME/.bun/bin/bun"
+          ACTUAL_BINARY="$(sha256sum "$HOME/.bun/bin/bun" | cut -d' ' -f1)"
+          echo "binary_expected=$BINARY_SHA256"
+          echo "binary_actual=$ACTUAL_BINARY"
+          if [ "$ACTUAL_BINARY" != "$BINARY_SHA256" ]; then
+            echo "the pinned Bun binary moved: the archive's bun no longer hashes to $BINARY_SHA256." \
+                 "Nothing from it was executed." >&2
+            exit 1
+          fi
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+          echo "revision=$("$HOME/.bun/bin/bun" --revision)"
 
       - name: Run the sign tests, isolated from the network
         working-directory: sign
