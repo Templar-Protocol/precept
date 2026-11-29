@@ -31,9 +31,13 @@ on:
 permissions:
   contents: read
 
+# Deploys from main keep the single `pages-sign` group, so one deploy waits for the
+# one ahead of it rather than replacing it. Pull requests get a per-ref group and
+# cancel their own superseded runs, so a pull-request build can neither hold back
+# nor queue ahead of a deploy merged to main.
 concurrency:
-  group: pages-sign
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-sign-pr-{0}', github.ref) || 'pages-sign' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
