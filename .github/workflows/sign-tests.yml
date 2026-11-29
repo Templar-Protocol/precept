@@ -1,21 +1,36 @@
 name: sign-tests
 # The sign page's tests (sign/test/*.test.mjs, run by `bun test` in sign/) had no
-# CI at the base commit 276e8080. Checked there, not assumed:
+# CI at the base commit 276e8080. Every statement below about a file outside this
+# change was read at that commit, so a later edit to either file invalidates it
+# visibly; the blob digests let a reader confirm the files they are looking at are
+# the ones described:
 #
-#   git grep -nE '\bbun\b' 276e8080 -- .github/workflows/   # no output: no workflow ran Bun
+#   git rev-parse 276e8080:.github/workflows/pages-sign.yml    # 85d124bc59a341cb0322a0dbb6ac7332682adfd8
+#   git rev-parse 276e8080:.github/workflows/pull_request.yml  # bbc3825aa37fa5753561739d790585517cc0df83
+#   git grep -nE '\bbun\b' 276e8080 -- .github/workflows/      # no output: no workflow ran Bun
 #   git grep -n 'working-directory: sign' 276e8080 -- .github/workflows/   # no output
-#   git grep -ni 'sign' 276e8080 -- .github/workflows/pull_request.yml   # no output
+#   git grep -ni 'sign' 276e8080 -- .github/workflows/pull_request.yml     # no output
 #
-# pages-sign.yml (jobs `build`, `deploy`) triggers only on push to main and
-# workflow_dispatch; `build` copies sign/ to _site/sign/, runs
+# At 276e8080, pages-sign.yml has jobs `build` and `deploy` and this trigger
+# block, quoted as it stands there:
+#
+#   on:
+#     push:
+#       branches: [main]
+#       paths:
+#         - 'sign/**'
+#         - '.github/workflows/pages-sign.yml'
+#     workflow_dispatch:
+#
+# Its `build` job copies sign/ to _site/sign/, runs
 # `rm -rf _site/sign/test _site/sign/README.md`, uploads the artifact, and runs no
-# test command. pull_request.yml runs jobs `complete`, `fmt`, `build-and-test`,
-# `kani-codegen`, `kani-proofs` and `local-verification`, none of which reads
-# sign/ or invokes Bun. So this workflow is the first to run the suite. It runs on
-# pull requests into main that touch sign/** (or this file), so a regression in
-# the signing flows is caught before merge, and again on the same changes pushed
-# to main. The push run is a signal after the fact: pages-sign.yml deploys in
-# parallel and does not wait for it.
+# test command. pull_request.yml has jobs `complete`, `fmt`, `build-and-test`,
+# `kani-codegen`, `kani-proofs` and `local-verification`; the `sign` grep above
+# finds nothing in it, so none reads sign/ or invokes Bun. So this workflow is the
+# first to run the suite. It runs on pull requests into main that touch sign/** (or
+# this file), so a regression in the signing flows is caught before merge, and
+# again on the same changes pushed to main. The push run is a signal after the
+# fact: pages-sign.yml does not need this workflow and does not wait for it.
 #
 # sign/ has vendored dependencies (sign/vendor, checksums in
 # sign/vendor/SHA256SUMS) and no package.json, so no install step runs.
@@ -102,5 +117,18 @@ jobs:
           RUNNER_USER="$(id -un)"
           # the namespace must actually have no route out, or the isolation claim is false
           sudo unshare --net ip route | (! grep -q .)
-          # root creates the namespace; the tests inherit it and run as the runner user
-          sudo unshare --net runuser -u "$RUNNER_USER" -- "$BUN" test
+          # root creates the namespace; the tests inherit it and run as the runner user.
+          # The suite is named on the command line, and the summary line is checked, so a
+          # green run cannot mean discovery matched nothing. Bun prints that line to
+          # stderr, so both streams are captured; a missing line, a zero test count or a
+          # zero file count fails the step.
+          out="$(mktemp)"
+          sudo unshare --net runuser -u "$RUNNER_USER" -- "$BUN" test test/ 2>&1 | tee "$out"
+          summary="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\? across \([0-9][0-9]*\) files\?.*/\1 \2/p' "$out" | tail -1)"
+          total="${summary%% *}"
+          files="${summary##* }"
+          if [ -z "$summary" ] || [ "${total:-0}" -eq 0 ] || [ "${files:-0}" -eq 0 ]; then
+            echo "no tests ran: bun reported no non-zero 'Ran N tests across M files' summary" >&2
+            exit 1
+          fi
+          echo "ran $total tests across $files files"
