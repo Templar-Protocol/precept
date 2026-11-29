@@ -65,11 +65,14 @@ name: sign-tests
 #   archive  c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f
 #   binary   a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
 #
-# The baseline archive is chosen over bun-linux-x64.zip so the job does not depend
-# on the runner CPU exposing AVX2; both archives unpack a byte-identical `bun`
-# (a83d2637…0c), so the binary pin holds for either. A mismatch means the pinned
-# artifact moved, not that the suite broke: the step names which digest changed and
-# exits before unpacking or running anything.
+# The baseline archive is named because its digest is the one pinned; it is not a
+# different build. Unpacking `bun-linux-x64.zip` and `bun-linux-x64-baseline.zip`
+# from 1.4.2 and hashing each `bun` gives the same a83d2637…0c, so the two archives
+# ship a byte-identical binary with the same CPU requirements and the binary pin
+# holds for either. Pin the archive you actually download, and if a future release
+# makes the two differ, the archive digest changes and this step says so. A
+# mismatch means the pinned artifact moved, not that the suite broke: the step names
+# which digest changed and exits before unpacking or running anything.
 
 on:
   pull_request:
@@ -111,7 +114,8 @@ jobs:
       # that release's SHASUMS256.txt, and re-downloading it here reproduced the same
       # value): bun-linux-x64.zip = 36368fae…13, bun-linux-x64-baseline.zip =
       # c678040f…8f, and both unpack a `bun` whose digest is a83d2637…0c. The baseline
-      # archive is used so the job does not depend on the runner CPU exposing AVX2.
+      # archive is the one pinned, not a different build: the two archives ship the
+      # same binary, so either would satisfy the binary pin.
       - name: Install Bun from the verified release archive
         env:
           ARCHIVE_SHA256: c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f
