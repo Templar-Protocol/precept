@@ -1,34 +1,50 @@
 name: sign-tests
 # The sign page's tests (sign/test/*.test.mjs, run by `bun test` in sign/) had no
-# CI. pages-sign.yml, the only workflow that touches sign/, triggers on push to
-# main and workflow_dispatch, copies sign/ to _site/sign/ with sign/test removed,
-# and runs no test command. pull_request.yml has no job that reads sign/ and no
-# paths filter that selects it, so its gate builds the Rust workspace on a sign/
-# change and never runs this suite. This workflow runs it on pull requests into
-# main that touch sign/** (or this file), so a regression in the signing flows is
-# caught before merge, and again on the same changes pushed to main. The push run
-# is a signal after the fact: pages-sign.yml deploys in parallel and does not wait
-# for it.
+# CI at the base commit 276e8080. Checked there, not assumed:
+#
+#   git grep -nE '\bbun\b' 276e8080 -- .github/workflows/   # no output: no workflow ran Bun
+#   git grep -n 'working-directory: sign' 276e8080 -- .github/workflows/   # no output
+#   git grep -ni 'sign' 276e8080 -- .github/workflows/pull_request.yml   # no output
+#
+# pages-sign.yml (jobs `build`, `deploy`) triggers only on push to main and
+# workflow_dispatch; `build` copies sign/ to _site/sign/, runs
+# `rm -rf _site/sign/test _site/sign/README.md`, uploads the artifact, and runs no
+# test command. pull_request.yml runs jobs `complete`, `fmt`, `build-and-test`,
+# `kani-codegen`, `kani-proofs` and `local-verification`, none of which reads
+# sign/ or invokes Bun. So this workflow is the first to run the suite. It runs on
+# pull requests into main that touch sign/** (or this file), so a regression in
+# the signing flows is caught before merge, and again on the same changes pushed
+# to main. The push run is a signal after the fact: pages-sign.yml deploys in
+# parallel and does not wait for it.
 #
 # sign/ has vendored dependencies (sign/vendor, checksums in
 # sign/vendor/SHA256SUMS) and no package.json, so no install step runs.
 #
-# The suite runs inside a network namespace with no interface but loopback, so a
-# test that opens a socket to anything else fails the run instead of depending
-# on an external service. Under that isolation all 261 tests pass, so the suite
-# needs no network today: `unshare -n bun test` in sign/ passes, and a probe
-# connecting to 1.1.1.1:443 in the same namespace fails with ECONNREFUSED.
-# `sudo` is required because unsharing the network stack needs CAP_SYS_ADMIN;
-# the runner grants passwordless sudo to its user, and this job holds no secret
-# and no write permission for the repository.
+# The suite runs inside a network namespace with no interface but loopback, and
+# in it the test code runs as the runner user, not as root: `unshare --net` needs
+# CAP_SYS_ADMIN, so root creates the namespace, and `runuser` drops to the runner
+# user for `bun test`. The namespace therefore guards against a test reaching an
+# external service by accident, which is what happened here — under it the suite
+# passes with no route out (a probe to 1.1.1.1:443 in the namespace is refused),
+# so the suite needs no network today. It is not a sandbox against hostile test
+# code: pull-request code runs on the runner either way, and this job holds no
+# secret and no write permission for the repository.
 #
 # Every action is pinned to a full commit SHA — tags move, SHAs do not — and the
-# Bun runtime is pinned with it, because the installer's SHA pins only the
-# installer, not the runtime it downloads:
+# Bun runtime is pinned twice, because an action SHA pins only the installer and
+# a version tag is not immutable:
 #
 #   actions/checkout     v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
 #   oven-sh/setup-bun    v2.2.0  0c5077e51419868618aeaa5fe8019c62421857d6
-#   Bun runtime          1.4.2   bun-version
+#   Bun runtime          1.4.2   bun-version, then verified against
+#                                 SHA-256 a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+#                                 (the x64 Linux `bun` binary of that release, revision
+#                                 1.4.2+744846f84; `bun-linux-x64.zip` and
+#                                 `bun-linux-x64-baseline.zip` unpack byte-identical
+#                                 binaries, so the digest holds whichever the installer
+#                                 picks). The digest also covers a binary restored from
+#                                 the installer's cache, whose version check reads the
+#                                 binary itself.
 
 on:
   pull_request:
@@ -57,10 +73,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
+      # The installer's SHA pins the installer, not the runtime it downloads, so the
+      # binary it installed (fresh or restored from its cache) is checked here.
+      - name: Verify the Bun binary
+        env:
+          EXPECTED: a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$(command -v bun)" | sha256sum --strict --check -
+          bun --revision
 
       - name: Run the sign tests, isolated from the network
         working-directory: sign
@@ -69,6 +90,8 @@ jobs:
           # sudo does not inherit this step's PATH (the first isolated run failed with
           # "unshare: failed to execute bun: No such file or directory"), so resolve it here
           BUN="$(command -v bun)"
+          RUNNER_USER="$(id -un)"
           # the namespace must actually have no route out, or the isolation claim is false
           sudo unshare --net ip route | (! grep -q .)
-          sudo unshare --net "$BUN" test
+          # root creates the namespace; the tests inherit it and run as the runner user
+          sudo unshare --net runuser -u "$RUNNER_USER" -- "$BUN" test
