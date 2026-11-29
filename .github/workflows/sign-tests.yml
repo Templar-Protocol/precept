@@ -51,15 +51,27 @@ name: sign-tests
 #
 #   actions/checkout     v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
 #   oven-sh/setup-bun    v2.2.0  0c5077e51419868618aeaa5fe8019c62421857d6
-#   Bun runtime          1.4.2   bun-version, then verified against
-#                                 SHA-256 a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
-#                                 (the x64 Linux `bun` binary of that release, revision
-#                                 1.4.2+744846f84; `bun-linux-x64.zip` and
-#                                 `bun-linux-x64-baseline.zip` unpack byte-identical
-#                                 binaries, so the digest holds whichever the installer
-#                                 picks). The digest also covers a binary restored from
-#                                 the installer's cache, whose version check reads the
-#                                 binary itself.
+#   Bun runtime          1.4.2   bun-version, then sha256-checked below:
+#                                 a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
+#
+# That second pin holds only for the artifacts it was measured on, so the
+# selection logic was read in the installer and the artifacts were hashed here
+# rather than assumed (setup-bun v2.2.0: `src/download-url.ts`, `src/action.ts`,
+# and `src/utils.ts` for the AVX2 probe):
+#
+#   - on linux/x64 with no `avx2` input, the installer reads /proc/cpuinfo for
+#     `avx2` and picks `bun-linux-x64.zip` when it finds it, `bun-linux-x64-baseline.zip`
+#     when it does not; a failed read also picks baseline. Unpacking each archive
+#     and hashing its `bun` gives a83d2637…0c for both, so either choice matches
+#     the pin. The runner's own log confirms the same bytes on ubuntu-latest.
+#   - `extractBun` renames that unpacked file to `~/.bun/bin/bun`, so the step
+#     hashes the release binary and not a wrapper script.
+#   - a cache restore is covered: the installer accepts a cached binary only
+#     after running `--revision` on it and matching the requested version
+#     (`isVersionMatch`), and this digest check runs after that.
+#
+# A byte mismatch therefore means the pinned artifact moved, not that the suite
+# broke: the step prints the observed digest and `--revision` before exiting.
 
 on:
   pull_request:
@@ -94,9 +106,10 @@ jobs:
           bun-version: 1.4.2
 
       # The installer's SHA pins the installer, not the runtime it downloads, so the
-      # binary it installed (fresh or restored from its cache) is checked here. The
-      # step fails rather than skipping when no bun is on PATH: `command -v bun` then
-      # expands to nothing and sha256sum exits non-zero on the empty path.
+      # binary it installed (fresh or restored from its cache) is checked here. A
+      # mismatch means the pinned artifact moved, not that the suite broke, so the
+      # observed digest and revision are printed either way and the failure names
+      # the pin.
       - name: Verify the Bun binary
         env:
           EXPECTED: a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c
@@ -104,8 +117,17 @@ jobs:
           set -euo pipefail
           BUN="$(command -v bun || true)"
           test -n "$BUN" || { echo "no bun on PATH: the Set up Bun step did not run" >&2; exit 1; }
-          printf '%s  %s\n' "$EXPECTED" "$BUN" | sha256sum --strict --check -
-          "$BUN" --revision
+          ACTUAL="$(sha256sum "$BUN" | cut -d' ' -f1)"
+          REVISION="$("$BUN" --revision)"
+          echo "bun=$BUN"
+          echo "expected=$EXPECTED"
+          echo "actual=$ACTUAL"
+          echo "revision=$REVISION"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "the pinned Bun artifact moved: bun-version 1.4.2 no longer unpacks to $EXPECTED;" \
+                 "record $ACTUAL in .github/workflows/sign-tests.yml if that build is the one to trust" >&2
+            exit 1
+          fi
 
       - name: Run the sign tests, isolated from the network
         working-directory: sign
