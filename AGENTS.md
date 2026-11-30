@@ -4,6 +4,10 @@
 
 Precept is Templar's audited fork of Blend v2, a lending protocol on Soroban (Stellar). The pool mechanics are stock Blend (b-tokens/d-tokens, utilisation-curve interest, user liquidation auctions). What changed is who takes a loss: the backstop is disabled, so bad debt is socialised pro rata to the lenders of the affected reserve. `v0.1.0` is the Guardian-reviewed release (`audits/`). Deployed addresses live in `registry/*.jsonl`. No contract has an upgrade entrypoint.
 
+## Check Open PRs First
+
+Before coding, planning, or reviewing overlapping changes, list open PRs (including drafts) here and in coupled repos (`Templar-Protocol/precept-backend`, `Templar-Protocol/precept-frontend`, `Templar-Protocol/precept-internal`, `Templar-Protocol/contracts`) when touching shared contracts, registry records, or deploys: `gh pr list --state open --limit 100 --json number,title,author,isDraft,headRefName,baseRefName` (if `gh` is unavailable, run `git fetch --prune && git branch -r` and note it). Stop and coordinate before duplicating an in-flight PR or building on code being retired.
+
 ## Architecture & Data Flow
 
 ```mermaid
