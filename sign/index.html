@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- GitHub Pages sends no headers, so the policy has to live here. `frame-ancestors` cannot be set
-     from a meta tag, which is the one protection this page cannot have. -->
+<!-- Vercel serves the authoritative HTTP CSP (including `frame-ancestors 'none'`) from sign/vercel.json.
+     This meta tag stays as a fallback when opened outside Vercel and must allow the same origins because
+     browsers enforce the intersection of both policies. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src wss://relay.walletconnect.org https://mainnet.sorobanrpc.com https://soroban-testnet.stellar.org; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src wss://relay.walletconnect.org https://mainnet.sorobanrpc.com https://soroban-testnet.stellar.org; frame-src https://verify.walletconnect.org; base-uri 'none'; form-action 'none'">
 <title>Precept admin console</title>
 <style>
   :root { color-scheme: light dark; }

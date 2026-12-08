@@ -8,7 +8,7 @@ import { el } from './dom.mjs';
 // message; the extension path needs nothing.
 export const WC_PROJECT_ID = '18de83305a3f84d31fc856839867319f';
 // Must be exactly the origin allow-listed in WalletConnect Cloud.
-const PAGE_ORIGIN = 'https://templar-protocol.github.io';
+export const PAGE_ORIGIN = 'https://dao-admin.precept.templarfi.org';
 
 // Varial (Freighter Mobile's new name) on the same phone as this page. The WalletConnect registry lists the
 // app's link as `freighterwallet://wc-redirect`; this is the URL AppKit builds from it. The app pairs with any
@@ -84,8 +84,8 @@ export async function mobileWallet(network, onQr) {
   if (!WC_PROJECT_ID) throw new Refuse('Freighter Mobile is not configured for this page (no WalletConnect project id).');
   let provider = null;
   const close = async () => {
-    // The session lives in this origin (shared with every templar-protocol.github.io page): end it and
-    // clear what it wrote — localStorage keys plus WalletConnect's IndexedDB database — either way.
+    // End the WalletConnect session and clear what it wrote — localStorage keys plus WalletConnect's
+    // IndexedDB database — either way.
     try { if (provider && provider.disconnect) await provider.disconnect(); } catch { /* ignore */ }
     try {
       for (const key of wcStorageKeys(Object.keys(localStorage))) localStorage.removeItem(key);

@@ -1,0 +1,30 @@
+{
+  "framework": null,
+  "cleanUrls": false,
+  "installCommand": "true",
+  "buildCommand": "rm -rf _site && mkdir -p _site && cp -r index.html *.mjs vendor _site/",
+  "outputDirectory": "_site",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src wss://relay.walletconnect.org https://mainnet.sorobanrpc.com https://soroban-testnet.stellar.org; frame-src https://verify.walletconnect.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin"
+        }
+      ]
+    }
+  ]
+}

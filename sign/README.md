@@ -2,8 +2,8 @@
 
 A static page for co-signers who hold their key in a wallet and should install nothing.
 
-**URL:** `https://templar-protocol.github.io/precept/sign/` (deployed by
-`.github/workflows/pages-sign.yml` from `sign/**` on `main` only).
+**URL:** `https://dao-admin.precept.templarfi.org/` (deployed on Vercel from `sign/` on `main` via
+`sign/vercel.json`).
 
 A proposer sends one chat message:
 
@@ -15,7 +15,7 @@ action:
   function  <name>
   arg[0]    …
 valid until: <ledger> (<UTC time>)
-sign this: https://templar-protocol.github.io/precept/sign/#b=…&s=<your G address>
+sign this: https://dao-admin.precept.templarfi.org/#b=…&s=<your G address>
 expected signature_payload: <64 hex>            (also: 32 decimal bytes — see below)
 ```
 
@@ -68,18 +68,19 @@ Three things, in this order:
   for the emergency console's reads, simulation and submit. It does write to browser storage in one case only: the
   WalletConnect session (the mobile path) keeps its keys in this origin's localStorage while it is
   open. That session is disconnected and those keys are cleared in a `finally` block as soon as the
-  request finishes, success or failure — and because GitHub Pages gives every project of the org the
-  **same origin** (`templar-protocol.github.io`), the real boundary is the org's origin, not this
-  path. Treat any script the org serves from any `/…` path as same-origin with this page.
+  request finishes, success or failure, and `dao-admin.precept.templarfi.org` is a dedicated origin
+  isolated from every other Precept site.
 * **No third-party code at runtime.** `sign/vendor/` holds the wallet libraries with hashes recorded in
   `sign/vendor/SHA256SUMS`; the page loads nothing from a CDN. The Freighter API script also carries an
   `integrity=` (SRI) pin; ES-module imports cannot use SRI, which is why the proposer's `link
   --verify-page` compares every deployed file's sha256 with the reviewed checkout before a link is sent.
-* **CSP in a `<meta>` tag** (`default-src 'none'; script-src 'self'; style-src 'self'
-  'unsafe-inline'; img-src 'self' data:; connect-src wss://relay.walletconnect.org https://mainnet.sorobanrpc.com
-  https://soroban-testnet.stellar.org; base-uri 'none'; form-action 'none'`). GitHub Pages cannot send headers, so
-  `frame-ancestors` is not available — the
-  one protection this page cannot have.
+* **HTTP security headers (`sign/vercel.json`) and `<meta>` CSP fallback:** Vercel serves
+  `Content-Security-Policy` (`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data:; connect-src wss://relay.walletconnect.org https://mainnet.sorobanrpc.com
+  https://soroban-testnet.stellar.org; frame-src https://verify.walletconnect.org; base-uri 'none';
+  form-action 'none'; frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  and `Referrer-Policy: strict-origin` (required by WalletConnect Verify API v3 so the hidden
+  `verify.walletconnect.org` attestation iframe receives the dApp origin without any path or fragment).
 
 ## Emergency console (no `#b=` in the URL)
 
@@ -151,11 +152,9 @@ Run the tests: `bun test` in this directory.
 
 ## Deploying
 
-Push to `main` touching `sign/**`. The workflow copies `sign/` to `_site/sign/`, so the URL stays
-`…/precept/sign/`. Actions are pinned by commit SHA (tags move, SHAs do not), permissions are minimal
-(`contents: read` for the build, `pages: write` + `id-token: write` only for the deploy job), and the
-deploy uses the `github-pages` environment.
+Vercel deploys `sign/` from `main` using `sign/vercel.json` (Root Directory = `sign`, publishing only
+`index.html`, `*.mjs`, and `vendor/` into `_site/`, with an Ignored Build Step scoped to `.`).
 
-The WalletConnect project id in `app.mjs` is a **public client id**, and the origin
-`https://templar-protocol.github.io` is allow-listed for it in WalletConnect Cloud. Nothing else in
-this directory is a secret.
+The WalletConnect project id in `wallets.mjs` is a **public client id**, and the origin
+`https://dao-admin.precept.templarfi.org` is allow-listed and domain-verified for it in WalletConnect
+Cloud. Nothing else in this directory is a secret.

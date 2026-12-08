@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as d from '../decode.mjs';
 import * as xdr from '../xdr-lite.mjs';
-import { varialPairLink } from '../wallets.mjs';
+import { PAGE_ORIGIN, varialPairLink } from '../wallets.mjs';
 
 const { vectors } = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'));
 const testnetVec = vectors.find((v) => v.network === 'testnet' && v.credentials_type === 'address_v2');
@@ -152,5 +152,28 @@ describe('an entry that already carries a signature', () => {
     b.account_entry_xdr = probe.account_entry_xdr;
     await expect(d.derive(b, { now: atAnchor(mainnetVec) }))
       .rejects.toThrow(/already carries a signature/);
+  });
+});
+
+describe('Vercel hosting and WalletConnect Verify policy', () => {
+  test('vercel.json headers match index.html CSP and enforce frame-ancestors + strict-origin', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const metaMatch = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
+    expect(metaMatch).not.toBeNull();
+    const metaCsp = metaMatch[1];
+
+    expect(PAGE_ORIGIN).toBe('https://dao-admin.precept.templarfi.org');
+    expect(vercel.cleanUrls).toBe(false);
+    expect(vercel.outputDirectory).toBe('_site');
+
+    const rootHeaders = Object.fromEntries(
+      vercel.headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]),
+    );
+    expect(rootHeaders['Content-Security-Policy']).toBe(`${metaCsp}; frame-ancestors 'none'`);
+    expect(metaCsp).toContain('frame-src https://verify.walletconnect.org');
+    expect(rootHeaders['X-Frame-Options']).toBe('DENY');
+    expect(rootHeaders['X-Content-Type-Options']).toBe('nosniff');
+    expect(rootHeaders['Referrer-Policy']).toBe('strict-origin');
   });
 });
