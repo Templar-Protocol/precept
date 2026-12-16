@@ -1,0 +1,107 @@
+{
+  "name": "savusd-usdc",
+  "network": "mainnet",
+  "proposed_by": "Gami Labs (savUSD/USDC launch proposal, 2026-12-15)",
+  "pool": {
+    "admin": "GBC7HYZNLGNOICHXWENZFS4GFMWJ3Y5AK4WSBEJPW7J3PH4QWHYDV3NB",
+    "name": "Gami Labs Pool - savUSD/USDC",
+    "oracle": null,
+    "backstop_take_rate": 0,
+    "max_positions": 16,
+    "min_collateral": "100000000000"
+  },
+  "reserves": [
+    {
+      "asset": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      "label": "usdc",
+      "config": {
+        "index": 0,
+        "decimals": 7,
+        "c_factor": 0,
+        "l_factor": 10000000,
+        "util": 9000000,
+        "max_util": 9200000,
+        "r_base": 400000,
+        "r_one": 250000,
+        "r_two": 250000,
+        "r_three": 1600000,
+        "reactivity": 125,
+        "supply_cap": "200000000000000",
+        "min_position": "10000000",
+        "enabled": true
+      }
+    },
+    {
+      "asset": "CBW5332J2RUTSOIUESSNBNLESPEIEUG6G4LOQOAM6IP3ANORCMN5CPQB",
+      "label": "savusd",
+      "config": {
+        "index": 1,
+        "decimals": 7,
+        "c_factor": 8495750,
+        "l_factor": 0,
+        "util": 8000000,
+        "max_util": 9000000,
+        "r_base": 1000,
+        "r_one": 0,
+        "r_two": 0,
+        "r_three": 0,
+        "reactivity": 0,
+        "supply_cap": "250000000000000",
+        "min_position": "1000000000",
+        "enabled": true
+      }
+    }
+  ],
+  "target_status": 0,
+  "notes": [
+    "NOT LIVE: do not deposit into, borrow from or loop against this pool until its contracts appear in mainnet.jsonl and the launch is announced.",
+    "oracle: its own runtime. USDC from Templar's Pyth Lazer source (feed 7) and the RedStone SEP-40 wrapper (CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF); savUSD from the RedStone SEP-40 wrapper alone (savUSD_FUNDAMENTAL/USD on multi-feed CA526Y2NQWGWVVQ7RFFPGAZMU66PSYJ3UC2MTVAV4ZU7OM5BOPHDXUSG, 12 h heartbeat or 0.5% deviation), hence the 13 h (46800 s) max age for both reserves.",
+    "savUSD is priced by a fundamental (NAV/reserve-backed) feed, not a secondary-market price: if savUSD trades below its reported fundamental value, the pool continues to value savUSD collateral at the fundamental feed.",
+    "pool.admin is Gami Labs' Fordefi account (GBC7HYZNLGNOICHXWENZFS4GFMWJ3Y5AK4WSBEJPW7J3PH4QWHYDV3NB). The config names no separate oracle.admin, so the same account also takes this pool's runtime governance Admin role. The deploy run holds every role under the CI deployer key until setup completes, then hands over: pool admin (also the Comet controller) via the pool's two-step propose_admin/accept_admin; runtime governance Admin via SetRole (no new Lazer source or Chainlink adapter is deployed). Gami signs accept_admin on the pool after the run.",
+    "pool: arguments to PoolFactory.deploy (salt is chosen at deploy time). oracle is a pool_oracle_adapter over a Templar proxy runtime.",
+    "min_collateral is effective (c_factor-weighted) collateral in 7-decimal oracle base units: 100000000000 = 10,000 USD.",
+    "reserves: ReserveConfig arguments to queue_set_reserve, in index order. Both assets are classic-asset SACs with 7 decimals: USDC issuer GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN, savUSD issuer GBCSESJONU4FJGIRC4UTDHQFE43IL4U4I4HP5JKPKAJVNMQO76672MJJ.",
+    "usdc IRM at ir_mod = 1: 4.0% at U=0, 6.5% at 90%, 7.5% at 92%, 9.0% at 95%, 25.0% at 100% (r_three is not scaled by ir_mod). reactivity 125 moves ir_mod (bounded 0.1x-10x) by 1.08 x (U - 90%) per day.",
+    "Borrows stop at max_util 92%; withdrawals may push U to just under 100%, which is where r_three applies.",
+    "savusd is collateral only (l_factor 0); r_base 1000 is the contract minimum. c_factor 8495750 (84.9575% = 85% x 0.9995, accounting for the 0.05% redemption fee); min_position = 100 savUSD. For an ordinary user-liquidation auction, est_incentive sets the reference quote's collateral premium to (1 - c_factor) / 2 = 7.52125% over the liquidated debt (capped at the user's collateral), while full liquidations (all positions, percent > 95) quote all collateral and liabilities directly (user_liquidation_auction.rs); fill() scales the quoted lot and bid by elapsed blocks via scale_auction / auction_timing_modifiers (lot 0%->100% over blocks 0-200, then bid 100%->0% over blocks 200-400, 0.5%/block; auction.rs).",
+    "Immutable after setup: update_pool is disabled and reserves only accept disabling, so caps, IRM, factors, max_positions and min_collateral are permanent.",
+    "set_status 0 checks the backstop threshold; it is met by this pool's own activation stack (own factory, Comet, emissions-disabled backstop and synthetic no-value BLND/USDC legs), not real capital."
+  ],
+  "oracle": {
+    "assets": {
+      "usdc": {
+        "min_sources": 1,
+        "max_age_secs": 46800,
+        "sources": [
+          {
+            "kind": "sep40",
+            "contract": "CDXOHZDLLF6AMQ5NLZQOWRSBQIJBFPC4KWQ6SOLKQSQOP2EYDQC4E5IB",
+            "asset": {
+              "Other": "7"
+            }
+          },
+          {
+            "kind": "sep40",
+            "contract": "CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF",
+            "asset": {
+              "Stellar": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+            }
+          }
+        ]
+      },
+      "savusd": {
+        "min_sources": 1,
+        "max_age_secs": 46800,
+        "sources": [
+          {
+            "kind": "sep40",
+            "contract": "CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF",
+            "asset": {
+              "Stellar": "CBW5332J2RUTSOIUESSNBNLESPEIEUG6G4LOQOAM6IP3ANORCMN5CPQB"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
