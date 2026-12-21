@@ -251,6 +251,9 @@ pub fn build_actions_from_request(
                 );
             }
             RequestType::FillUserLiquidationAuction => {
+                if !(1..=100).contains(&request.amount) {
+                    panic_with_error!(e, PoolError::BadRequest);
+                }
                 let filled_auction = auctions::fill(
                     e,
                     pool,
@@ -2093,6 +2096,16 @@ mod tests {
 
     #[test]
     fn test_fill_user_liquidation() {
+        fill_user_liquidation(50);
+    }
+
+    #[test]
+    #[should_panic(expected = "Error(Contract, #1200)")]
+    fn test_fill_user_liquidation_rejects_oversized_percentage() {
+        fill_user_liquidation((1_i128 << 64) + 50);
+    }
+
+    fn fill_user_liquidation(amount: i128) {
         let e = Env::default();
 
         e.mock_all_auths();
@@ -2202,11 +2215,25 @@ mod tests {
                 Request {
                     request_type: RequestType::FillUserLiquidationAuction as u32,
                     address: samwise.clone(),
-                    amount: 50,
+                    amount,
                 },
             ];
             let mut user = User::load(&e, &frodo);
             let actions = build_actions_from_request(&e, &mut pool, &mut user, requests);
+
+            use soroban_sdk::{
+                testutils::Events,
+                xdr::{ContractEventBody, ScVal},
+            };
+            let events = e.events().all();
+            let ContractEventBody::V0(event) = &events.events().last().unwrap().body;
+            let ScVal::Vec(Some(data)) = &event.data else {
+                panic!("expected fill event data");
+            };
+            assert_eq!(
+                data[1],
+                ScVal::I128(soroban_sdk::xdr::Int128Parts { hi: 0, lo: 50 })
+            );
 
             assert_eq!(actions.check_health, true);
             let exp_new_auction = AuctionData {
