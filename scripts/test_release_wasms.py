@@ -18,6 +18,13 @@ class Selection(unittest.TestCase):
         self.assertEqual(
             changed(["pool-oracle-adapter/src/lib.rs"]), {"pool_oracle_adapter"}
         )
+        self.assertEqual(
+            changed(["shared/backstop_threshold.rs"]), {"backstop", "pool"}
+        )
+        self.assertEqual(changed(["justfile"]), ALL)
+        self.assertEqual(
+            changed(["pool-oracle-adapter/justfile"]), {"pool_oracle_adapter"}
+        )
         self.assertEqual(changed(["Cargo.lock"]), ROOT)
         self.assertEqual(changed(["rust-toolchain.toml"]), ALL)
         self.assertEqual(changed(["docs/security.md", "pool/README.md"]), set())
@@ -33,17 +40,19 @@ class Selection(unittest.TestCase):
             }
         )
         self.assertEqual(draft.published, "")
-        self.assertEqual(plan(draft.tag, [draft]), {"pool"})
-        with self.assertRaises(ValueError):
-            plan(draft.tag, [Release(draft.tag, "", frozenset())])
+        self.assertEqual(plan(draft.tag, [draft]), ALL)
+        self.assertEqual(plan("v0.1.0", []), ROOT - {"oracle_tripper"})
+        self.assertEqual(plan("v0.1.1", []), ROOT - {"oracle_tripper"})
+        self.assertEqual(plan("v0.1.2", []), ALL)
+        self.assertEqual(plan("v0.1.3", []), {"pool"})
         with self.assertRaises(ValueError):
             plan("main", [])
         with self.assertRaises(ValueError):
             parse({})
 
     def test_base(self) -> None:
-        stable = Release("v1.0.0", "2026-01-01", frozenset())
-        draft = Release("v1.0.1", "", frozenset())
+        stable = Release("v1.0.0", "2026-01-01")
+        draft = Release("v1.0.1", "")
         self.assertEqual(plan("v1.0.2", [draft]), ALL)
         with (
             patch("subprocess.run") as ancestor,
@@ -53,3 +62,6 @@ class Selection(unittest.TestCase):
             diff.return_value = b"pool/src/lib.rs\0"
             self.assertEqual(plan("v1.0.2", [draft, stable]), {"pool"})
             self.assertIn("refs/tags/v1.0.0", diff.call_args.args[0])
+            diff.return_value = b"shared/backstop_threshold.rs\0"
+            current = Release("v1.0.2", "2026-02-01")
+            self.assertEqual(plan(current.tag, [stable, current]), {"pool", "backstop"})

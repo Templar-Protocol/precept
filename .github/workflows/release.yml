@@ -157,9 +157,9 @@ jobs:
         working-directory: out
         run: |
           if lookup=$(gh release view "$TAG" 2>&1); then
-            gh release download "$TAG" -p SHA256SUMS -O published.SHA256SUMS
-            diff -u published.SHA256SUMS SHA256SUMS
-            echo "Rebuilt WASMs match the published $TAG release."
+            gh release download "$TAG" -p '*.wasm' -p SHA256SUMS -D published
+            diff -u published/SHA256SUMS SHA256SUMS
+            (cd published && sha256sum -- *.wasm) | diff -u SHA256SUMS -
           elif [[ "$lookup" == *"release not found"* ]]; then
             commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
             gh release create "$TAG" --verify-tag --draft --title "$TAG" \

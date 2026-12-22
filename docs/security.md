@@ -42,8 +42,9 @@ cover.
 New drafts include only contracts selected by source changes since the most recently published stable ancestor.
 Shared Cargo inputs select their workspace, and changes to imported contracts also select their consumers.
 Source selection is conservative: changes under `src/` count even for optional features. A tag with no selected
-contracts gets no draft. Keep the previous release and hash for omitted contracts. Rechecks use the assets already
-attached to the tag, not a fresh diff. Publication requires human review.
+contracts gets no draft. Keep the previous release and hash for omitted contracts. Build recipe changes select the corresponding contracts.
+Rechecks derive the expected files from source (fixed lists for v0.1.0 through v0.1.3), then compare
+the attached WASMs and checksum manifest against the rebuild. Publication requires human review.
 
 Releases are published on the [releases page](https://github.com/Templar-Protocol/precept/releases) with a `SHA256SUMS` file.
 Every published artifact can be rebuilt from the tagged source:

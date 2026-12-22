@@ -16,11 +16,11 @@ ALL: Final = ROOT | {POLICY}
 def changed(paths: list[str]) -> set[str]:
     selected = set()
     for path in paths:
-        if path == "rust-toolchain.toml" or path.startswith(".cargo/"):
+        if path in {"rust-toolchain.toml", "justfile"} or path.startswith(".cargo/"):
             return ALL
         if path in {"Cargo.lock", "Cargo.toml"}:
             selected.update(ROOT)
-        if path == "comet.wasm":
+        if path in {"comet.wasm", "shared/backstop_threshold.rs"}:
             selected.add("backstop")
         if path.startswith("mocks/moderc3156-iface/"):
             selected.add("pool")
@@ -31,7 +31,7 @@ def changed(paths: list[str]) -> set[str]:
         directory, _, file = path.partition("/")
         name = directory.replace("-", "_")
         if name in ROOT and (
-            file.startswith("src/") or file in {"Cargo.toml", "build.rs"}
+            file.startswith("src/") or file in {"Cargo.toml", "build.rs", "justfile"}
         ):
             selected.add(name)
     # contractimport! consumes the built factory and backstop interfaces.
@@ -46,7 +46,6 @@ def changed(paths: list[str]) -> set[str]:
 class Release:
     tag: str
     published: str
-    assets: frozenset[str]
 
 
 def parse(raw: object) -> Release:
@@ -56,29 +55,29 @@ def parse(raw: object) -> Release:
             "published_at": date,
             "draft": bool(draft),
             "prerelease": bool(pre),
-            "assets": list(items),
         }:
-            names = frozenset(item["name"] for item in items)
-            if all(isinstance(n, str) for n in names) and (
-                isinstance(date, str) or date is None
-            ):
-                return Release(tag, "" if pre or draft else date or "", names)
+            if isinstance(date, str) or date is None:
+                return Release(tag, "" if pre or draft else date or "")
     raise ValueError("invalid release metadata")
 
 
 def plan(tag: str, releases: list[Release]) -> set[str]:
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         raise ValueError("expected vMAJOR.MINOR.PATCH")
-    for release in releases:
-        if release.tag == tag:
-            assets = release.assets
-            names = {n for n in ALL if n + ".wasm" in assets}
-            if not names or assets != {"SHA256SUMS"} | {n + ".wasm" for n in names}:
-                raise ValueError("unexpected release assets")
-            return names
+    # Historical bundles predate source selection; v0.1.3 shipped only the pool.
+    if tag in {"v0.1.0", "v0.1.1"}:
+        return ROOT - {"oracle_tripper"}
+    if tag == "v0.1.2":
+        return ALL
+    if tag == "v0.1.3":
+        return {"pool"}
 
     published = sorted(
-        (r for r in releases if r.published and re.fullmatch(r"v\d+\.\d+\.\d+", r.tag)),
+        (
+            r
+            for r in releases
+            if r.tag != tag and r.published and re.fullmatch(r"v\d+\.\d+\.\d+", r.tag)
+        ),
         key=lambda r: r.published,
         reverse=True,
     )
