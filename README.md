@@ -77,8 +77,8 @@ target/wasm32v1-none/optimized
 The `pool-oracle-adapter` builds separately: `cd pool-oracle-adapter && just preflight && just optimize`.
 
 Released builds are published on the
-[releases page](https://github.com/Templar-Protocol/precept/releases) with the four artifacts and a `SHA256SUMS` file
-per release; the release workflow rebuilds the optimized WASMs from the tagged source and fails if any rebuilt file
+[releases page](https://github.com/Templar-Protocol/precept/releases) with a `SHA256SUMS` file for the WASMs included in each release.
+Keep the previous pin for omitted contracts; the release workflow rebuilds the optimized WASMs from the tagged source and fails if any rebuilt file
 fails to match the published checksums. See [Security and audits](docs/security.md#reproducing-a-release-build).
 
 ## Contributing

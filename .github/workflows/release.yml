@@ -1,11 +1,6 @@
 name: release
 
-# Builds every release WASM with the toolchains the audit evidence pins and
-# publishes them as ONE GitHub release for the tag. It never overwrites: if the
-# tag already has a release, the job only checks that the rebuilt bytes match
-# that release's SHA256SUMS. A new release is created as a draft for a human to
-# review and publish. Nothing is sent to any explorer or network.
-#
+# Draft changed contracts only. Existing releases are verified, never overwritten.
 # Re-check an existing release: Actions -> release -> Run workflow, tag=v0.1.0.
 
 on:
@@ -24,8 +19,31 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      blend: ${{ steps.plan.outputs.blend }}
+      adapter: ${{ steps.plan.outputs.adapter }}
+    steps:
+      # Use the workflow revision's selector even when rechecking historical tags.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -W error -m unittest scripts.test_release_wasms
+      - id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq 'flatten(1)' | python3 scripts/release_wasms.py "$TAG" | tee -a "$GITHUB_OUTPUT"
+
   blend:
-    name: pool, backstop, pool_factory (+ oracle_tripper / pool_pause_policy when present)
+    needs: select
+    if: needs.select.outputs.blend != ''
+    env:
+      SELECTED: ${{ needs.select.outputs.blend }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -42,12 +60,6 @@ jobs:
           [[ -n "$target" ]] || { echo "no target in rust-toolchain.toml" >&2; exit 1; }
           echo "STELLAR_CLI=$cli" >> "$GITHUB_ENV"
           echo "WASM_DIR=target/$target/optimized" >> "$GITHUB_ENV"
-          # Attested extras exist only from the tags that introduced their
-          # crates; older tags keep attesting just the three blend WASMs.
-          extra=""
-          if [[ -d oracle-tripper ]]; then extra="$extra oracle_tripper.wasm"; fi
-          if [[ -d smart-account-policies ]]; then extra="$extra pool_pause_policy.wasm"; fi
-          echo "EXTRA_WASMS=$extra" >> "$GITHUB_ENV"
       # Installs the tag's pinned Rust + target from rust-toolchain.toml.
       - run: rustup toolchain install && rustc --version
       - uses: stellar/stellar-cli@c0f4d0da891bbf214c08b8c5035ae6db80e9a3bd # v28.1.0
@@ -56,12 +68,17 @@ jobs:
       - uses: taiki-e/install-action@cde8c9e634f4a17bc06b61413ac0ef75450eac46
         with:
           tool: just
-      # Tags cut before the justfile migration (v0.1.0, v0.1.1) still build with their Makefile.
-      - run: if [[ -f justfile ]]; then just build; else make build; fi
       - run: |
+          read -ra contracts <<< "$SELECTED"
+          if [[ -f scripts/release_wasms.py ]]; then
+            just "${contracts[@]}"
+          elif [[ -f justfile ]]; then
+            just build
+          else
+            make build
+          fi
           mkdir out
-          cp "$WASM_DIR"/{pool,backstop,pool_factory}.wasm out/
-          for w in $EXTRA_WASMS; do cp "$WASM_DIR/$w" out/; done
+          for name in "${contracts[@]}"; do cp "$WASM_DIR/$name.wasm" out/; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: blend
@@ -69,6 +86,8 @@ jobs:
           if-no-files-found: error
 
   adapter:
+    needs: select
+    if: needs.select.outputs.adapter == 'true'
     name: pool_oracle_adapter
     runs-on: ubuntu-latest
     defaults:
@@ -114,7 +133,11 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [blend, adapter]
+    needs: [select, blend, adapter]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (needs.blend.result == 'success' || needs.adapter.result == 'success') &&
+      !contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,7 +152,7 @@ jobs:
           path: out
           merge-multiple: true
       - working-directory: out
-        run: sha256sum *.wasm | tee SHA256SUMS
+        run: sha256sum -- *.wasm > SHA256SUMS
       - name: Verify against the existing release, or create a draft
         working-directory: out
         run: |
@@ -141,7 +164,7 @@ jobs:
             commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
             gh release create "$TAG" --verify-tag --draft --title "$TAG" \
               --notes "Built by the release workflow from $TAG ($commit). Edit these notes before publishing." \
-              *.wasm SHA256SUMS
+              ./*.wasm SHA256SUMS
           else
             echo "$lookup" >&2
             exit 1
