@@ -39,8 +39,14 @@ cover.
 
 ## Reproducing a release build
 
-Releases are published on the [releases page](https://github.com/Templar-Protocol/precept/releases) with the four WASM
-artifacts (`pool.wasm`, `backstop.wasm`, `pool_factory.wasm`, `pool_oracle_adapter.wasm`) and a `SHA256SUMS` file.
+New drafts include only contracts selected by source changes since the most recently published stable ancestor.
+Shared Cargo inputs select their workspace, and changes to imported contracts also select their consumers.
+Source selection is conservative: changes under `src/` count even for optional features. A tag with no selected
+contracts gets no draft. Keep the previous release and hash for omitted contracts. Build recipe changes select the corresponding contracts.
+Rechecks derive the expected files from source (fixed lists for v0.1.0 through v0.1.3), then compare
+the attached WASMs and checksum manifest against the rebuild. Publication requires human review.
+
+Releases are published on the [releases page](https://github.com/Templar-Protocol/precept/releases) with a `SHA256SUMS` file.
 Every published artifact can be rebuilt from the tagged source:
 
 ```bash
@@ -60,7 +66,7 @@ cd pool-oracle-adapter && just preflight && just optimize
 CLI 28.1.0 and Rust 1.98.0, and `just optimize` does not run it, so skipping it can produce adapter WASM from a
 different toolchain whose checksum will not match. The adapter's optimized file is written to
 `pool-oracle-adapter/target/wasm32v1-none/release-soroban-checked/pool_oracle_adapter.optimized.wasm`; rename it to
-`pool_oracle_adapter.wasm` before hashing, as the release workflow does, and compare all four files against the
+`pool_oracle_adapter.wasm` before hashing, as the release workflow does, and compare the listed files against the
 release's `SHA256SUMS`. The `just` recipes run through a `pool-adapter-env` wrapper that must be on `PATH`; the four lines
 above create it locally as the same `exec "$@"` shim CI uses, and in CI it is created by the release workflow
 ([.github/workflows/release.yml](https://github.com/Templar-Protocol/precept/blob/v0.1.1/.github/workflows/release.yml#L87-L92)).

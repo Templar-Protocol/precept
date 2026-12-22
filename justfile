@@ -15,40 +15,45 @@ test: build
     cargo test --all --tests
     cargo test --locked --manifest-path smart-account-policies/Cargo.toml
 
-build:
+build: pool sep40_rescale_adapter oracle_tripper pool_pause_policy
+    cd target/wasm32v1-none/optimized/ && ls -l *.wasm
+
+pool_factory:
     cargo rustc --locked --manifest-path=pool-factory/Cargo.toml --crate-type=cdylib --target=wasm32v1-none --release
+    just _optimize pool_factory
+
+backstop: pool_factory
     cargo rustc --locked --manifest-path=backstop/Cargo.toml --crate-type=cdylib --target=wasm32v1-none --release
+    just _optimize backstop
+
+pool: backstop
     cargo rustc --locked --manifest-path=pool/Cargo.toml --crate-type=cdylib --target=wasm32v1-none --release
+    just _optimize pool
+
+sep40_rescale_adapter:
     cargo rustc --locked --manifest-path=sep40-rescale-adapter/Cargo.toml --crate-type=cdylib --target=wasm32v1-none --release
+    just _optimize sep40_rescale_adapter
+
+oracle_tripper:
     # stellar-access (OpenZeppelin Ownable) turns on soroban-sdk's spec-shaking v2,
     # which only the Stellar CLI's build can link; same output path as cargo rustc.
     stellar contract build --locked --package oracle-tripper
+    just _optimize oracle_tripper
+
+pool_pause_policy:
     # The smart-account policy is a separate workspace on soroban-sdk 28 (the sdk
     # of the deployed OpenZeppelin account). Its wasm goes into the root release
     # dir so the optimize step below and release.yml pick it up.
     stellar contract build --locked \
         --manifest-path smart-account-policies/pool-pause-policy/Cargo.toml \
         --out-dir target/wasm32v1-none/release
+    just _optimize pool_pause_policy
+
+_optimize name:
     mkdir -p target/wasm32v1-none/optimized
     stellar contract optimize \
-        --wasm target/wasm32v1-none/release/pool_factory.wasm \
-        --wasm-out target/wasm32v1-none/optimized/pool_factory.wasm
-    stellar contract optimize \
-        --wasm target/wasm32v1-none/release/backstop.wasm \
-        --wasm-out target/wasm32v1-none/optimized/backstop.wasm
-    stellar contract optimize \
-        --wasm target/wasm32v1-none/release/pool.wasm \
-        --wasm-out target/wasm32v1-none/optimized/pool.wasm
-    stellar contract optimize \
-        --wasm target/wasm32v1-none/release/oracle_tripper.wasm \
-        --wasm-out target/wasm32v1-none/optimized/oracle_tripper.wasm
-    stellar contract optimize \
-        --wasm target/wasm32v1-none/release/sep40_rescale_adapter.wasm \
-        --wasm-out target/wasm32v1-none/optimized/sep40_rescale_adapter.wasm
-    stellar contract optimize \
-        --wasm target/wasm32v1-none/release/pool_pause_policy.wasm \
-        --wasm-out target/wasm32v1-none/optimized/pool_pause_policy.wasm
-    cd target/wasm32v1-none/optimized/ && ls -l *.wasm
+        --wasm target/wasm32v1-none/release/{{name}}.wasm \
+        --wasm-out target/wasm32v1-none/optimized/{{name}}.wasm
 
 # Explicit base-versus-fork differential (ADR 0008 step 8 / ADR 0011 step 5).
 # Not part of `just test`: builds the pinned stock baseline from git, then runs the
